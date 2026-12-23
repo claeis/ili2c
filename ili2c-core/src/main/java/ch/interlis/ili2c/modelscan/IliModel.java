@@ -46,5 +46,60 @@ public class IliModel {
 	public void setIliVersion(double d) {
 		version = d;
 	}
+    private ch.ehi.basics.settings.Settings metaValues=null;
+    private String documentation=null;
+    private String issuer=null;
+    private String modelVersion=null;
+    private String modelVersionExpl=null;
+    private String language=null;
+    public ch.ehi.basics.settings.Settings getMetaValues() {
+        if(metaValues==null){
+            metaValues=new ch.ehi.basics.settings.Settings();
+        }
+        return metaValues;
+    }
 
+
+    public void setMetaValues(ch.ehi.basics.settings.Settings metaValues) {
+        this.metaValues = metaValues;
+    }
+    public String getMetaValue(String name)
+    {
+        return getMetaValues().getValue(name);
+    }
+    public void setMetaValue(String name,String value)
+    {
+        getMetaValues().setValue(name,value);
+    }
+    public String getDocumentation() {
+        return documentation;
+    }
+    public void setDocumentation(String documentation) {
+        this.documentation = documentation;
+    }
+    public String getIssuer() {
+        return issuer;
+    }
+    public void setIssuer(String issuer) {
+        this.issuer = issuer;
+    }
+    public String getModelVersion() {
+        return modelVersion;
+    }
+    public void setModelVersion(String modelVersion) {
+        this.modelVersion = modelVersion;
+    }
+    public String getModelVersionExpl() {
+        return modelVersionExpl;
+    }
+    public void setModelVersionExpl(String modelVersionExpl) {
+        this.modelVersionExpl = modelVersionExpl;
+    }
+    public String getLanguage() {
+        return language;
+    }
+    public void setLanguage(String language) {
+        this.language = language;
+    }
+    
 }

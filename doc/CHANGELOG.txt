@@ -1,3 +1,9 @@
+ili2c 5.6.10 (2026-12-23)
+--------------------------
+- API: IliModel metaValues, documentation, issuer, modelVersion, modelVersionExpl, language added
+- fix Repository: Dateien in einem Unterordner eines HTTP-Repositorys kommen nie aus dem Cache (#165)
+- iox-ili-1.24.7
+
 ili2c 5.6.9 (2026-09-16)
 --------------------------
 - IMD16: fix missing <IlisMeta16:At> (#157)

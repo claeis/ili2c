@@ -5,6 +5,7 @@ header
 	import java.util.*;
 	import ch.ehi.basics.logging.EhiLogger;
 	import ch.interlis.ili2c.metamodel.Ili2cSemanticException;
+	import ch.ehi.basics.settings.Settings;
 }
 
 class Ili2ModelScan extends Parser;
@@ -36,8 +37,19 @@ options
     )
   {
     try{
-		Ili2ModelScan parser = new Ili2ModelScan(lexer);
+          // create token objects augmented with links to hidden tokens. 
+      lexer.setTokenObjectClass("antlr.CommonHiddenStreamToken");
+
+      // create filter that pulls tokens from the lexer
+      antlr.TokenStreamHiddenTokenFilter filter = new antlr.TokenStreamHiddenTokenFilter(lexer);
+
+      // tell the filter which tokens to hide, and which to discard
+      filter.hide(ILI_DOC);
+      filter.hide(ILI_METAVALUE);
+
+		Ili2ModelScan parser = new Ili2ModelScan(filter);
 		parser.iliFile=iliFile1;
+		parser.setFilename(iliFile1.getPath());
 		  parser.file();
 		if(parser.model!=null){
 			parser.iliFile.addModel(parser.model);
@@ -74,16 +86,96 @@ options
 	}
 	return 0.0;
   }
+	private String getIliDoc()
+	throws antlr.TokenStreamException
+	{ 
+		String ilidoc=null;
+		ArrayList docs=new ArrayList();
+		antlr.CommonHiddenStreamToken cmtToken=((antlr.CommonHiddenStreamToken)LT(1)).getHiddenBefore();
+		while(cmtToken!=null){
+			if(cmtToken.getType()==ILI_DOC){
+				docs.add(0,cmtToken);
+			}
+			cmtToken=cmtToken.getHiddenBefore();
+		}
+		Iterator doci=docs.iterator();
+		StringBuilder buf=new StringBuilder();
+		String sep="";
+		while(doci.hasNext()){
+			cmtToken=(antlr.CommonHiddenStreamToken)doci.next();
+			ilidoc=cmtToken.getText().trim();
+			if(ilidoc.startsWith("/**")){
+				ilidoc=ilidoc.substring(3);
+			}
+			if(ilidoc.endsWith("*/")){
+				ilidoc=ilidoc.substring(0,ilidoc.length()-2);
+			}
+			java.io.LineNumberReader lines=new java.io.LineNumberReader(new java.io.StringReader(ilidoc.trim()));
+			String line;
+			try{
+				while((line=lines.readLine())!=null){
+					line=line.trim();
+					if(line.startsWith("*")){
+						line=line.substring(1).trim();
+					}
+					buf.append(sep);
+					buf.append(line);
+					sep="\n";
+				}
+			}catch(java.io.IOException ex){
+				EhiLogger.logError(ex);
+			}
+		}
+			ilidoc=buf.toString();
+			if(ilidoc.length()==0){
+				ilidoc=null;
+			}
+		return ilidoc;
+	}
+	private ch.ehi.basics.settings.Settings getMetaValues()
+	throws antlr.TokenStreamException
+	{ 
+		ArrayList docs=new ArrayList();
+		antlr.CommonHiddenStreamToken cmtToken=((antlr.CommonHiddenStreamToken)LT(1)).getHiddenBefore();
+		while(cmtToken!=null){
+			if(cmtToken.getType()==ILI_METAVALUE){
+				docs.add(0,cmtToken);
+			}
+			cmtToken=cmtToken.getHiddenBefore();
+		}
+		Iterator doci=docs.iterator();
+		StringBuilder metaValuesText=new StringBuilder();
+		String sep="";
+		while(doci.hasNext()){
+			cmtToken=(antlr.CommonHiddenStreamToken)doci.next();
+			String valueText=cmtToken.getText().trim();
+			metaValuesText.append(sep+valueText);
+			sep=";";
+		}
+		ch.ehi.basics.settings.Settings metaValues=null;
+		try{
+			metaValues=MetaValue.parseMetaValues(metaValuesText.toString());
+		}catch(antlr.ANTLRException ex){
+			reportError(new RecognitionException("failed to parse Metavalue <"+metaValuesText.toString()+">",getFilename(),LT(1).getLine()));
+		}
+		return metaValues;
+	}
 }
 file 
 {double version=0.0;
+	  String ilidoc=null;
+	  Settings metaValues=null;
+
 }
 : (("INTERLIS" v:DEC  {version=Double.parseDouble(v.getText());}    // INTERLIS 2.x
    )
    | ("TRANSFER" NAME SEMI {version=1.0;} // INTERLIS 1
    )
 	)
-	((("MODEL" n:NAME)
+	((
+	   (    { ilidoc=getIliDoc(); metaValues=getMetaValues();
+		    }
+	   		"MODEL" n:NAME (	LPAREN lang:NAME RPAREN )? 
 		{
 			if(model!=null){
 				iliFile.addModel(model);
@@ -91,8 +183,27 @@ file
 			model=new IliModel();
 			model.setName(n.getText());
 			model.setIliVersion(version);
+			if(lang!=null){
+		          model.setLanguage(lang.getText());
+			}
+			model.setDocumentation(ilidoc);
+			model.setMetaValues(metaValues);
+			
 			//EhiLogger.debug(iliFile.getFilename().toString() +", "+n.getText());
 		}
+	   )
+	| ( "AT" issuerToken:STRING {
+			String issuer=issuerToken.getText();
+			model.setIssuer(issuer);
+		}
+	  )
+	| (	"VERSION" ver:STRING (verexpl:EXPLANATION)? {
+			model.setModelVersion(ver.getText());
+			if(verexpl!=null){
+				model.setModelVersionExpl(verexpl.getText());
+			}
+		}
+	  )
 	| ("TRANSLATION" "OF" trsl:NAME
 		{
 			String name=trsl.getText();
@@ -178,6 +289,13 @@ WS
     )+
     { $setType(Token.SKIP); }
   ;
+  
+ILI_METAVALUE
+  : "!!@"!
+    ( ~('\n'|'\r'|'\uFFFF') )*
+    ( '\n' | ('\r' ( '\n' )?)|'\uFFFF')
+    { newline(); }
+  ;
 
 // Single Line comment -- ignored
 //  '\uFFFF' == EOF in antlr 2.7.7
@@ -190,6 +308,30 @@ SL_COMMENT
     }
   ;
 
+ILI_DOC
+{int line=0;int col=0;}
+  : "/**" {line=getLine();col=getColumn();}
+    ( /* '\r' '\n' can be matched in one alternative or by matching
+         '\r' in one iteration and '\n' in another.  I am trying to
+         handle any flavor of newline that comes in, but the language
+         that allows both "\r\n" and "\r" and "\n" to all be valid
+         newline is ambiguous.  Consequently, the resulting grammar
+         must be ambiguous.  I'm shutting this warning off.
+      */
+      options {
+        generateAmbigWarnings=false;
+      }
+      :
+      { LA(2) != '/' }? '*'
+      | ILI_DOC
+      | '\r' '\n'  {newline();}
+      | '\r'       {newline();}
+      | '\n'       {newline();}
+      | '\uFFFF'   {throw new antlr.RecognitionException("Unterminated comment", getFilename(), line, col);}
+      | ~('*'|'\n'|'\r')
+    )*
+    "*/"
+  ;
   
 /* multiple line comments
  are ignored.
